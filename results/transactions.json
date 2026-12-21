@@ -1,0 +1,30 @@
+{
+  "plain_producer": {
+    "handled_before_crash": 5,
+    "handled_after_restart": 6,
+    "read_uncommitted": {
+      "refund_issued_events": 11,
+      "orders_with_exactly_one": 9,
+      "orders_with_duplicates": 1
+    },
+    "read_committed": {
+      "refund_issued_events": 11,
+      "orders_with_exactly_one": 9,
+      "orders_with_duplicates": 1
+    }
+  },
+  "transactional": {
+    "handled_before_crash": 5,
+    "handled_after_restart": 6,
+    "read_uncommitted": {
+      "refund_issued_events": 11,
+      "orders_with_exactly_one": 9,
+      "orders_with_duplicates": 1
+    },
+    "read_committed": {
+      "refund_issued_events": 10,
+      "orders_with_exactly_one": 10,
+      "orders_with_duplicates": 0
+    }
+  }
+}

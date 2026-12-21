@@ -1,0 +1,32 @@
+{
+  "no_key": {
+    "events_sent": 600,
+    "acknowledged": 600,
+    "delivery_errors": 0,
+    "messages_read": 600,
+    "customers": 200,
+    "customers_read_out_of_order": 5,
+    "refund_seen_before_payment": 2,
+    "customers_spread_over_more_than_one_partition": 8,
+    "messages_per_partition": {
+      "0": 117,
+      "1": 67,
+      "2": 416
+    }
+  },
+  "key_by_customer": {
+    "events_sent": 600,
+    "acknowledged": 600,
+    "delivery_errors": 0,
+    "messages_read": 600,
+    "customers": 200,
+    "customers_read_out_of_order": 0,
+    "refund_seen_before_payment": 0,
+    "customers_spread_over_more_than_one_partition": 0,
+    "messages_per_partition": {
+      "0": 180,
+      "1": 189,
+      "2": 231
+    }
+  }
+}

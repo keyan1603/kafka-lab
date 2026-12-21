@@ -1,0 +1,29 @@
+{
+  "process_then_commit": {
+    "handled_before_crash": 5,
+    "handled_after_restart": 6,
+    "refund_events_in_topic": 10,
+    "orders_refunded_once": 9,
+    "orders_refunded_twice": 1,
+    "orders_never_refunded": 0,
+    "total_refund_rows": 11
+  },
+  "commit_then_process": {
+    "handled_before_crash": 5,
+    "handled_after_restart": 5,
+    "refund_events_in_topic": 10,
+    "orders_refunded_once": 9,
+    "orders_refunded_twice": 0,
+    "orders_never_refunded": 1,
+    "total_refund_rows": 9
+  },
+  "process_then_commit_idempotent_ledger": {
+    "handled_before_crash": 5,
+    "handled_after_restart": 6,
+    "refund_events_in_topic": 10,
+    "orders_refunded_once": 10,
+    "orders_refunded_twice": 0,
+    "orders_never_refunded": 0,
+    "total_refund_rows": 10
+  }
+}
