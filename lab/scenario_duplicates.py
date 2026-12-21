@@ -12,17 +12,20 @@ The "refund" is a row in a small SQLite ledger standing in for the payment syste
 """
 import json
 import os
+import shutil
 import sqlite3
 import tempfile
 import time
 import uuid
 
-from lab import kafka_io
+from lab import config, kafka_io
 from lab.events import REFUND_REQUESTED, decode
 from lab.shop_graph import run_shop
 
 CUSTOMERS = 10
 CRASH_AT_REFUND = 5  # crash while handling the 5th refund request of the first run
+JOIN_ALLOWANCE_S = 30  # how long a service may take to get its first message
+IDLE_STOP_S = 8        # after that, how long the topic must stay quiet before the service stops
 
 
 class SimulatedCrash(Exception):
@@ -57,12 +60,14 @@ def service_run(topic: str, group: str, ledger: Ledger, commit_first: bool,
     c.subscribe([topic])
     handled = 0
     try:
-        idle_since = time.time()
-        while time.time() - idle_since < 8:
+        # A new group needs time to join and be assigned partitions, so the clock only starts
+        # counting idle time after the first message (or after a generous join allowance).
+        wait, last = JOIN_ALLOWANCE_S, time.time()
+        while time.time() - last < wait:
             msg = c.poll(0.5)
-            if msg is None or msg.error():
+            if not kafka_io.check(msg):
                 continue
-            idle_since = time.time()
+            wait, last = IDLE_STOP_S, time.time()
             event = decode(msg.value())
             if event["type"] != REFUND_REQUESTED:
                 c.commit(message=msg, asynchronous=False)  # nothing to do, just move the bookmark
@@ -79,9 +84,12 @@ def service_run(topic: str, group: str, ledger: Ledger, commit_first: bool,
                     raise SimulatedCrash
                 c.commit(message=msg, asynchronous=False)
     except SimulatedCrash:
-        pass  # the "process" died here
+        pass  # the "process" died here: the commit below this line never happens
     finally:
-        c.close()  # with manual commits, closing does not save any offset
+        # Simulation note: close() tells the group we are leaving, so the restart gets its
+        # partitions at once. A real kill would leave the dead member in the group until its
+        # session timeout (45 s by default). With manual commits, close() saves no offset.
+        c.close()
     return handled
 
 
@@ -97,35 +105,44 @@ def summarise(counts: dict[str, int], expected: int) -> dict:
 
 def main() -> dict:
     topic = kafka_io.unique_topic("shop-events")
-    kafka_io.create_topic(topic)
-
-    prod = kafka_io.producer()
-    log = kafka_io.DeliveryLog()
-    run_shop(lambda e: kafka_io.send(prod, log, topic, e, key=e["customer"]),
-             CUSTOMERS, refund_every=1)
-    prod.flush(60)
-
     workdir = tempfile.mkdtemp(prefix="kafka-lab-")
-    variants = [
-        ("process_then_commit", dict(commit_first=False, idempotent=False)),
-        ("commit_then_process", dict(commit_first=True, idempotent=False)),
-        ("process_then_commit_idempotent_ledger", dict(commit_first=False, idempotent=True)),
-    ]
+    ledgers: list[Ledger] = []
     results = {}
-    for name, opts in variants:
-        group = f"refund-service-{name}-{uuid.uuid4().hex[:6]}"
-        ledger = Ledger(os.path.join(workdir, f"{name}.db"), opts["idempotent"])
-        first = service_run(topic, group, ledger, opts["commit_first"], CRASH_AT_REFUND)
-        second = service_run(topic, group, ledger, opts["commit_first"], None)  # the restart
-        results[name] = {"handled_before_crash": first, "handled_after_restart": second,
-                         **summarise(ledger.counts(), CUSTOMERS)}
-        print(f"\n== {name}")
-        print(json.dumps(results[name], indent=2))
-    kafka_io.delete_topics(topic)
+    try:
+        kafka_io.create_topic(topic)
+        prod = kafka_io.producer()
+        log = kafka_io.DeliveryLog()
+        sent = run_shop(lambda e: kafka_io.send(prod, log, topic, e, key=e["customer"]),
+                        CUSTOMERS, refund_every=1)
+        kafka_io.flush_and_check(prod, log, sent)
+
+        variants = [
+            ("process_then_commit", dict(commit_first=False, idempotent=False)),
+            ("commit_then_process", dict(commit_first=True, idempotent=False)),
+            ("process_then_commit_idempotent_ledger", dict(commit_first=False, idempotent=True)),
+        ]
+        for name, opts in variants:
+            group = f"refund-service-{name}-{uuid.uuid4().hex[:6]}"
+            ledger = Ledger(os.path.join(workdir, f"{name}.db"), opts["idempotent"])
+            ledgers.append(ledger)
+            first = service_run(topic, group, ledger, opts["commit_first"], CRASH_AT_REFUND)
+            second = service_run(topic, group, ledger, opts["commit_first"], None)  # the restart
+            # The first life must really have reached the crash point, and the two lives together
+            # must have seen every refund request; otherwise the counts below would mean nothing.
+            assert first == CRASH_AT_REFUND, f"{name}: service crashed after {first} refunds"
+            assert first + second >= CUSTOMERS, f"{name}: only {first + second} refunds handled"
+            results[name] = {"handled_before_crash": first, "handled_after_restart": second,
+                             **summarise(ledger.counts(), CUSTOMERS)}
+            print(f"\n== {name}")
+            print(json.dumps(results[name], indent=2))
+    finally:
+        for ledger in ledgers:
+            ledger.db.close()
+        shutil.rmtree(workdir, ignore_errors=True)
+        kafka_io.delete_topics(topic)
     return results
 
 
 if __name__ == "__main__":
     out = main()
-    with open("results/duplicates.json", "w") as f:
-        json.dump(out, f, indent=2)
+    (config.RESULTS_DIR / "duplicates.json").write_text(json.dumps(out, indent=2))

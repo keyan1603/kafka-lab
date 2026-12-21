@@ -1,10 +1,11 @@
 """Small helpers around confluent-kafka so each scenario reads like the story it tells."""
+import threading
 import time
 import uuid
 
-from confluent_kafka import Consumer, KafkaError, Producer, TopicPartition
+from confluent_kafka import (OFFSET_BEGINNING, Consumer, KafkaError, Producer,
+                             TopicPartition)
 from confluent_kafka.admin import AdminClient, NewTopic
-from confluent_kafka.cimpl import OFFSET_BEGINNING
 
 from lab import config
 from lab.events import decode, encode
@@ -38,12 +39,13 @@ def create_topic(name: str) -> None:
 
 
 def delete_topics(*names: str) -> None:
+    """Best-effort cleanup that says out loud when it could not clean up."""
     client = admin()
-    for future in client.delete_topics(list(names)).values():
+    for name, future in client.delete_topics(list(names)).items():
         try:
             future.result(30)
-        except Exception:
-            pass  # best-effort cleanup
+        except Exception as exc:
+            print(f"warning: could not delete topic {name}: {exc}")
 
 
 def producer(**overrides) -> Producer:
@@ -58,21 +60,28 @@ def producer(**overrides) -> Producer:
 
 
 class DeliveryLog:
-    """Collects delivery results so a scenario can state how many writes were acknowledged."""
+    """Collects delivery results so a scenario can state how many writes were acknowledged.
+
+    The callback runs on whichever thread calls poll(), so the counters are guarded by a lock.
+    """
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         self.ok = 0
         self.errors: list[str] = []
 
     def callback(self, err, _msg) -> None:
-        if err is None:
-            self.ok += 1
-        else:
-            self.errors.append(str(err))
+        with self._lock:
+            if err is None:
+                self.ok += 1
+            else:
+                self.errors.append(str(err))
 
 
-def send(prod: Producer, log: DeliveryLog, topic: str, event: dict, key: str | None) -> None:
+def send(prod: Producer, log: DeliveryLog, topic: str, event: dict, key: str | None,
+         max_wait_s: float = 60.0) -> None:
     """Queue one event. produce() is thread-safe, so the concurrent graph can call this."""
+    deadline = time.time() + max_wait_s
     while True:
         try:
             prod.produce(topic, value=encode(event),
@@ -80,8 +89,19 @@ def send(prod: Producer, log: DeliveryLog, topic: str, event: dict, key: str | N
                          on_delivery=log.callback)
             break
         except BufferError:
+            if time.time() > deadline:
+                raise RuntimeError("producer queue stayed full: are the brokers reachable?")
             prod.poll(0.1)  # local queue full: let delivery reports drain, then retry
     prod.poll(0)
+
+
+def flush_and_check(prod: Producer, log: DeliveryLog, expected: int) -> None:
+    """Fail loudly unless every event was acknowledged, so no analysis runs on partial data."""
+    remaining = prod.flush(60)
+    if remaining or log.errors or log.ok != expected:
+        raise RuntimeError(f"not every event was acknowledged: expected {expected}, "
+                           f"acknowledged {log.ok}, still queued {remaining}, "
+                           f"errors {log.errors[:3]}")
 
 
 def consumer(group: str, **overrides) -> Consumer:
@@ -95,13 +115,25 @@ def consumer(group: str, **overrides) -> Consumer:
     return Consumer(settings)
 
 
+def check(msg) -> bool:
+    """True if `msg` carries a record. Skips harmless end-of-partition notices, raises on the rest."""
+    if msg is None:
+        return False
+    if msg.error():
+        if msg.error().code() == KafkaError._PARTITION_EOF:
+            return False
+        raise RuntimeError(msg.error())
+    return True
+
+
 def read_all(topic: str, isolation: str = "read_uncommitted", expect: int | None = None,
-             first_wait_s: float = 15.0, quiet_s: float = 2.5, max_s: float = 90.0) -> list[dict]:
+             first_wait_s: float = 30.0, quiet_s: float = 2.5, max_s: float = 90.0) -> list[dict]:
     """Read every message currently in `topic`, from the start, without joining a group.
 
     Returns dicts with partition, offset, key and the decoded event, in the order the
-    consumer received them. With `expect` it reads until that many messages have arrived; without
-    it (or if a transaction hides some messages) it stops once the topic has been quiet for `quiet_s`.
+    consumer received them. With `expect` it reads until that many messages have arrived and
+    raises if they do not; without it, it stops once the topic has been quiet for `quiet_s`
+    seconds (needed when aborted transactions hide some messages).
     """
     c = consumer(f"reader-{uuid.uuid4().hex[:8]}", **{"isolation.level": isolation})
     try:
@@ -109,23 +141,20 @@ def read_all(topic: str, isolation: str = "read_uncommitted", expect: int | None
         c.assign([TopicPartition(topic, p, OFFSET_BEGINNING) for p in partitions])
         out: list[dict] = []
         wait = first_wait_s
-        last = time.time()
-        started = time.time()
+        started = last = time.time()
         while time.time() - last < wait and time.time() - started < max_s:
             if expect is not None and len(out) >= expect:
                 break
             msg = c.poll(0.2)
-            if msg is None:
+            if not check(msg):
                 continue
-            if msg.error():
-                if msg.error().code() == KafkaError._PARTITION_EOF:
-                    continue
-                raise RuntimeError(msg.error())
             out.append({"partition": msg.partition(), "offset": msg.offset(),
-                        "key": msg.key().decode() if msg.key() else None,
+                        "key": msg.key().decode() if msg.key() is not None else None,
                         "event": decode(msg.value())})
             wait = quiet_s if expect is None else first_wait_s
             last = time.time()
+        if expect is not None and len(out) != expect:
+            raise RuntimeError(f"read {len(out)} of {expect} expected messages from {topic}")
         return out
     finally:
         c.close()

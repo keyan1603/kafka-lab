@@ -10,6 +10,7 @@ workflows concurrently, each one emitting events step by step, the way an agent-
 The graph never talks to Kafka. It calls a `sink` function handed in through the run config, and
 the scenarios decide what the sink does (produce with a key, produce without one, and so on).
 """
+import threading
 from typing import Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -77,10 +78,12 @@ def run_shop(sink: Sink, customers: int, refund_every: int = 1) -> int:
         for i in range(customers)
     ]
     count = 0
+    lock = threading.Lock()  # graph.batch runs customers on several threads
 
     def counting_sink(event: dict) -> None:
         nonlocal count
-        count += 1
+        with lock:
+            count += 1
         sink(event)
 
     graph.batch(inputs, config={"configurable": {"sink": counting_sink}})

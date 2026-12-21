@@ -1,0 +1,104 @@
+[
+  {
+    "no_key": {
+      "events_sent": 600,
+      "acknowledged": 600,
+      "delivery_errors": 0,
+      "messages_read": 600,
+      "customers": 200,
+      "customers_read_out_of_order": 7,
+      "customers_out_of_order_inside_one_partition": 0,
+      "refund_seen_before_payment": 0,
+      "customers_spread_over_more_than_one_partition": 13,
+      "messages_per_partition": {
+        "0": 7,
+        "1": 228,
+        "2": 365
+      }
+    },
+    "key_by_customer": {
+      "events_sent": 600,
+      "acknowledged": 600,
+      "delivery_errors": 0,
+      "messages_read": 600,
+      "customers": 200,
+      "customers_read_out_of_order": 0,
+      "customers_out_of_order_inside_one_partition": 0,
+      "refund_seen_before_payment": 0,
+      "customers_spread_over_more_than_one_partition": 0,
+      "messages_per_partition": {
+        "0": 180,
+        "1": 189,
+        "2": 231
+      }
+    }
+  },
+  {
+    "no_key": {
+      "events_sent": 600,
+      "acknowledged": 600,
+      "delivery_errors": 0,
+      "messages_read": 600,
+      "customers": 200,
+      "customers_read_out_of_order": 27,
+      "customers_out_of_order_inside_one_partition": 0,
+      "refund_seen_before_payment": 12,
+      "customers_spread_over_more_than_one_partition": 41,
+      "messages_per_partition": {
+        "0": 63,
+        "1": 147,
+        "2": 390
+      }
+    },
+    "key_by_customer": {
+      "events_sent": 600,
+      "acknowledged": 600,
+      "delivery_errors": 0,
+      "messages_read": 600,
+      "customers": 200,
+      "customers_read_out_of_order": 0,
+      "customers_out_of_order_inside_one_partition": 0,
+      "refund_seen_before_payment": 0,
+      "customers_spread_over_more_than_one_partition": 0,
+      "messages_per_partition": {
+        "0": 180,
+        "1": 189,
+        "2": 231
+      }
+    }
+  },
+  {
+    "no_key": {
+      "events_sent": 600,
+      "acknowledged": 600,
+      "delivery_errors": 0,
+      "messages_read": 600,
+      "customers": 200,
+      "customers_read_out_of_order": 4,
+      "customers_out_of_order_inside_one_partition": 0,
+      "refund_seen_before_payment": 1,
+      "customers_spread_over_more_than_one_partition": 7,
+      "messages_per_partition": {
+        "0": 122,
+        "1": 65,
+        "2": 413
+      }
+    },
+    "key_by_customer": {
+      "events_sent": 600,
+      "acknowledged": 600,
+      "delivery_errors": 0,
+      "messages_read": 600,
+      "customers": 200,
+      "customers_read_out_of_order": 0,
+      "customers_out_of_order_inside_one_partition": 0,
+      "refund_seen_before_payment": 0,
+      "customers_spread_over_more_than_one_partition": 0,
+      "messages_per_partition": {
+        "0": 180,
+        "1": 189,
+        "2": 231
+      }
+    }
+  }
+]
